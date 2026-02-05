@@ -1,0 +1,20 @@
+# Ignore local Python virtual environments
+.venv
+env
+venv
+
+# Ignore Python cache files
+__pycache__/
+*.pyc
+*.pyo
+
+# Ignore system files
+.DS_Store
+Thumbs.db
+
+# Ignore git files
+.git
+.gitignore
+
+# Ignore other temporary files
+*.log

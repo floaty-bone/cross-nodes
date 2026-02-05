@@ -1,0 +1,88 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: syntra_postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-syntra_db}
+      POSTGRES_USER: ${POSTGRES_USER:-syntra_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syntra_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d
+    networks:
+      - syntra_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U syntra_user -d syntra_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: syntra_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - syntra_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: syntra_backend
+    environment:
+      - DATABASE_URL=postgresql://syntra_user:syntra_password@postgres:5432/syntra_db
+      - REDIS_URL=redis://redis:6379/0
+      - APP_ENV=production
+      - DEBUG=false
+      - UV_PROJECT_ENVIRONMENT=/opt/venv  # Tell uv to use a different location
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - syntra_network
+    command: uv run uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: syntra_worker
+    environment:
+      - DATABASE_URL=postgresql://syntra_user:syntra_password@postgres:5432/syntra_db
+      - REDIS_URL=redis://redis:6379/0
+      - APP_ENV=production
+      - UV_PROJECT_ENVIRONMENT=/opt/venv  # Tell uv to use a different location
+    volumes:
+      - .:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - syntra_network
+    command: uv run python -m src.worker.worker
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  syntra_network:
+    driver: bridge
